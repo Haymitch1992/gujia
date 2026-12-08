@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+.cursor
+*.local
+.env
+.env.*
+scripts
+agent-transcripts
+**/*.md
+Dockerfile*
+docker-compose*.yml
+.DS_Store

@@ -16,6 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
 const isProd = process.env.NODE_ENV === "production";
 const port = Number(process.env.PORT || (isProd ? 4173 : 5173));
+const host = process.env.HOST || (isProd ? "0.0.0.0" : "127.0.0.1");
 
 function sendJson(res: http.ServerResponse, status: number, body: unknown) {
   const payload = JSON.stringify(body);
@@ -127,8 +128,8 @@ async function start() {
       });
     });
 
-    server.listen(port, () => {
-      console.log(`开发服务 http://127.0.0.1:${port}`);
+    server.listen(port, host, () => {
+      console.log(`开发服务 http://${host}:${port}`);
     });
     return;
   }
@@ -168,8 +169,8 @@ async function start() {
     })();
   });
 
-  server.listen(port, () => {
-    console.log(`生产服务 http://127.0.0.1:${port}`);
+  server.listen(port, host, () => {
+    console.log(`生产服务 http://${host}:${port}`);
   });
 }
 

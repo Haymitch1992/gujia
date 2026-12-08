@@ -1,0 +1,12 @@
+services:
+  gujia:
+    build: .
+    image: gujia:latest
+    container_name: gujia
+    ports:
+      - "${PORT:-4173}:4173"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4173"
+    restart: unless-stopped
