@@ -26,6 +26,8 @@ COPY server ./server
 COPY src/companies.ts ./src/companies.ts
 COPY tsconfig.json ./
 
+RUN chown -R node:node /app
+
 EXPOSE 4173
 USER node
-CMD ["npx", "tsx", "server/index.ts"]
+CMD ["node", "--import", "tsx", "server/index.ts"]
