@@ -47,6 +47,7 @@ export async function fetchEquityShares(secucode: string): Promise<EquityShares 
       "User-Agent": UA,
       Referer: "https://emweb.securities.eastmoney.com/",
     },
+    signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) {
     cache.set(key, { expires: Date.now() + 60_000, data: null });

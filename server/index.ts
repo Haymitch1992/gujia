@@ -65,6 +65,7 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
       sendJson(res, 200, data);
     } catch (err) {
       const message = err instanceof Error ? err.message : "行情拉取失败";
+      console.error("[company-quotes]", message);
       sendJson(res, 502, { error: message });
     }
     return;

@@ -77,6 +77,7 @@ async function datacenterGet(
       "User-Agent": UA,
       Referer: "https://emweb.securities.eastmoney.com/",
     },
+    signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) return [];
   const json = (await res.json()) as {

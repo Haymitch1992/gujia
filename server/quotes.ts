@@ -107,12 +107,21 @@ export function parseSecids(raw: string | null): string[] {
   return out;
 }
 
+const QUOTE_HOSTS = [
+  "https://push2.eastmoney.com",
+  "https://push2delay.eastmoney.com",
+  "https://82.push2.eastmoney.com",
+  "https://push2.eastmoney.cn",
+] as const;
+
 async function fetchJson(url: string): Promise<unknown> {
   const res = await fetch(url, {
     headers: {
       "User-Agent": UA,
       Referer: REFERER,
+      Accept: "application/json, text/plain, */*",
     },
+    signal: AbortSignal.timeout(12_000),
   });
   if (!res.ok) {
     throw new Error(`上游 HTTP ${res.status}`);
@@ -120,32 +129,59 @@ async function fetchJson(url: string): Promise<unknown> {
   return res.json();
 }
 
-async function fetchEastmoneyUlist(secids: string[]): Promise<Map<string, Record<string, unknown>>> {
+function parseUlistDiff(json: {
+  data?: { diff?: Record<string, unknown>[] | Record<string, Record<string, unknown>> };
+}): Record<string, unknown>[] {
+  const diff = json?.data?.diff;
+  if (Array.isArray(diff)) return diff;
+  if (diff) return Object.values(diff);
+  return [];
+}
+
+async function fetchEastmoneyUlistChunk(secids: string[]): Promise<Map<string, Record<string, unknown>>> {
   const map = new Map<string, Record<string, unknown>>();
   if (secids.length === 0) return map;
 
-  const url =
-    `https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2` +
+  const path =
+    `/api/qt/ulist.np/get?fltt=2&invt=2` +
     `&fields=f2,f3,f12,f13,f14,f20,f124` +
     `&secids=${encodeURIComponent(secids.join(","))}` +
     `&ut=${UT}&np=1&pi=0&pz=${secids.length}`;
 
-  const json = (await fetchJson(url)) as {
-    data?: { diff?: Record<string, unknown>[] | Record<string, Record<string, unknown>> };
-  };
-  const diff = json?.data?.diff;
-  const rows: Record<string, unknown>[] = Array.isArray(diff)
-    ? diff
-    : diff
-      ? Object.values(diff)
-      : [];
+  let lastError: unknown;
+  for (const host of QUOTE_HOSTS) {
+    try {
+      const json = (await fetchJson(`${host}${path}`)) as {
+        data?: { diff?: Record<string, unknown>[] | Record<string, Record<string, unknown>> };
+      };
+      const rows = parseUlistDiff(json);
+      for (const row of rows) {
+        const code = String(row.f12 ?? "");
+        const market = Number(row.f13);
+        if (!code || !Number.isFinite(market)) continue;
+        map.set(`${market}.${code}`, row);
+        map.set(`${market}.${code.toUpperCase()}`, row);
+      }
+      return map;
+    } catch (err) {
+      lastError = err;
+    }
+  }
 
-  for (const row of rows) {
-    const code = String(row.f12 ?? "");
-    const market = Number(row.f13);
-    if (!code || !Number.isFinite(market)) continue;
-    map.set(`${market}.${code}`, row);
-    map.set(`${market}.${code.toUpperCase()}`, row);
+  const detail = lastError instanceof Error ? lastError.message : String(lastError);
+  throw new Error(`行情拉取失败（${detail}）`);
+}
+
+async function fetchEastmoneyUlist(secids: string[]): Promise<Map<string, Record<string, unknown>>> {
+  const map = new Map<string, Record<string, unknown>>();
+  if (secids.length === 0) return map;
+
+  // 分批，避免 URL 过长 / 单次超时
+  const chunkSize = 40;
+  for (let i = 0; i < secids.length; i += chunkSize) {
+    const chunk = secids.slice(i, i + chunkSize);
+    const part = await fetchEastmoneyUlistChunk(chunk);
+    for (const [k, v] of part) map.set(k, v);
   }
   return map;
 }
@@ -332,9 +368,14 @@ export async function getCompanyQuotes(companies: CompanyRequest[]): Promise<Com
     let note: string | null = null;
 
     if (company.aggregate === "ah" && company.listings.length >= 2) {
-      const ah = await aggregateAh(company, quoteMap, base.rates);
-      marketCapCny = ah.marketCapCny;
-      note = ah.note;
+      try {
+        const ah = await aggregateAh(company, quoteMap, base.rates);
+        marketCapCny = ah.marketCapCny;
+        note = ah.note;
+      } catch {
+        marketCapCny = primary?.marketCapCny ?? null;
+        note = "A+H 股本累计失败，已回退主上市地市值";
+      }
     } else if (company.aggregate === "sum" && listings.length > 1) {
       let sum = 0;
       let n = 0;
