@@ -30,4 +30,4 @@ RUN chown -R node:node /app
 
 EXPOSE 4173
 USER node
-CMD ["node", "--import", "tsx", "server/index.ts"]
+CMD ["./node_modules/.bin/tsx", "server/index.ts"]

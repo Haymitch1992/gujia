@@ -2,7 +2,6 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createServer as createViteServer, type ViteDevServer } from "vite";
 import {
   getCompanyQuotes,
   getQuotes,
@@ -86,54 +85,46 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
   sendJson(res, 404, { error: "not found" });
 }
 
-async function serveSpa(vite: ViteDevServer, req: http.IncomingMessage, res: http.ServerResponse) {
-  try {
-    const url = req.url || "/";
-    const templatePath = path.join(root, "index.html");
-    let template = await fs.promises.readFile(templatePath, "utf-8");
-    template = await vite.transformIndexHtml(url, template);
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    res.end(template);
-  } catch (err) {
-    vite.ssrFixStacktrace(err as Error);
-    console.error(err);
-    res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
-    res.end(err instanceof Error ? err.message : String(err));
-  }
+async function startDev() {
+  const { createServer: createViteServer } = await import("vite");
+  const vite = await createViteServer({
+    root,
+    server: { middlewareMode: true },
+    appType: "custom",
+  });
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+    if (url.pathname.startsWith("/api/")) {
+      void handleApi(req, res, url);
+      return;
+    }
+
+    vite.middlewares(req, res, () => {
+      void (async () => {
+        try {
+          const pageUrl = req.url || "/";
+          const templatePath = path.join(root, "index.html");
+          let template = await fs.promises.readFile(templatePath, "utf-8");
+          template = await vite.transformIndexHtml(pageUrl, template);
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(template);
+        } catch (err) {
+          vite.ssrFixStacktrace(err as Error);
+          console.error(err);
+          res.writeHead(500, { "Content-Type": "text/plain; charset=utf-8" });
+          res.end(err instanceof Error ? err.message : String(err));
+        }
+      })();
+    });
+  });
+
+  server.listen(port, host, () => {
+    console.log(`开发服务 http://${host}:${port}`);
+  });
 }
 
-async function start() {
-  try {
-    await probeMarketCaps();
-  } catch (err) {
-    console.warn("[probe] 启动探测失败（继续启动）:", err);
-  }
-
-  if (!isProd) {
-    const vite = await createViteServer({
-      root,
-      server: { middlewareMode: true },
-      appType: "custom",
-    });
-
-    const server = http.createServer((req, res) => {
-      const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
-      if (url.pathname.startsWith("/api/")) {
-        void handleApi(req, res, url);
-        return;
-      }
-
-      vite.middlewares(req, res, () => {
-        void serveSpa(vite, req, res);
-      });
-    });
-
-    server.listen(port, host, () => {
-      console.log(`开发服务 http://${host}:${port}`);
-    });
-    return;
-  }
-
+function startProd() {
   const dist = path.join(root, "dist");
   const server = http.createServer((req, res) => {
     void (async () => {
@@ -174,4 +165,21 @@ async function start() {
   });
 }
 
-start();
+async function start() {
+  try {
+    await probeMarketCaps();
+  } catch (err) {
+    console.warn("[probe] 启动探测失败（继续启动）:", err);
+  }
+
+  if (!isProd) {
+    await startDev();
+    return;
+  }
+  startProd();
+}
+
+start().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
