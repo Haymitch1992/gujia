@@ -249,6 +249,81 @@ function rowToQuote(secid: string, row: Record<string, unknown>, rates: { usdCny
   };
 }
 
+/** 东财 secid → 腾讯行情代码 */
+function toTencentSymbol(secid: string): string | null {
+  const [m, code] = secid.split(".");
+  if (!code) return null;
+  if (m === "0") return `sz${code}`;
+  if (m === "1") return `sh${code}`;
+  if (m === "116") return `hk${code.padStart(5, "0")}`;
+  if (m === "105" || m === "106" || m === "107") return `us${code.toUpperCase()}`;
+  return null;
+}
+
+/** 腾讯财经备用行情（云服务器上东财 push2 常不可达） */
+async function fetchTencentQuotes(
+  secids: string[],
+  rates: { usdCny: number; hkdCny: number },
+): Promise<Map<string, QuoteItem>> {
+  const out = new Map<string, QuoteItem>();
+  if (secids.length === 0) return out;
+
+  const pairs: Array<{ secid: string; symbol: string }> = [];
+  for (const secid of secids) {
+    const symbol = toTencentSymbol(secid);
+    if (symbol) pairs.push({ secid, symbol });
+  }
+  if (pairs.length === 0) return out;
+
+  const chunkSize = 60;
+  for (let i = 0; i < pairs.length; i += chunkSize) {
+    const chunk = pairs.slice(i, i + chunkSize);
+    const url = `https://qt.gtimg.cn/q=${chunk.map((p) => p.symbol).join(",")}`;
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": UA,
+        Referer: "https://finance.qq.com/",
+      },
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (!res.ok) throw new Error(`腾讯行情 HTTP ${res.status}`);
+    const text = await res.text();
+    const bySymbol = new Map(chunk.map((p) => [p.symbol.toLowerCase(), p.secid]));
+
+    for (const line of text.split("\n")) {
+      const m = line.match(/^v_([^=]+)="(.*)";?\s*$/);
+      if (!m) continue;
+      const symbol = m[1].toLowerCase();
+      const secid = bySymbol.get(symbol);
+      if (!secid) continue;
+      const f = m[2].split("~");
+      const price = num(f[3]);
+      const changePct = num(f[32]);
+      // 总市值字段多为「亿」本地货币
+      const mvYi = num(f[45]) ?? num(f[44]);
+      const currency = currencyOfSecid(secid);
+      const marketCapNative = mvYi === null ? null : mvYi * 1e8;
+      const marketCapCny =
+        marketCapNative === null ? null : toCny(marketCapNative, currency, rates);
+      const marketCapUsd = marketCapCny === null ? null : marketCapCny / rates.usdCny;
+      out.set(secid.toUpperCase(), {
+        secid,
+        code: String(f[2] || secid.split(".")[1] || ""),
+        name: String(f[1] || secid),
+        market: marketLabel(secid),
+        currency,
+        price,
+        changePct,
+        marketCapNative,
+        marketCapCny,
+        marketCapUsd,
+        quoteTime: null,
+      });
+    }
+  }
+  return out;
+}
+
 export async function getQuotes(secids: string[]): Promise<QuotesResponse> {
   const key = secids.map((s) => s.toUpperCase()).sort().join(",");
   const hit = cache.get(key);
@@ -256,17 +331,43 @@ export async function getQuotes(secids: string[]): Promise<QuotesResponse> {
     return hit.data;
   }
 
-  const [rows, rates] = await Promise.all([fetchEastmoneyUlist(secids), fetchRates()]);
+  const rates = await fetchRates();
+  let rows = new Map<string, Record<string, unknown>>();
+  try {
+    rows = await fetchEastmoneyUlist(secids);
+  } catch (err) {
+    console.warn("[quotes] 东财行情失败，尝试腾讯备用:", err instanceof Error ? err.message : err);
+  }
+
   const items: QuoteItem[] = [];
   const missing: string[] = [];
+  const needFallback: string[] = [];
 
   for (const secid of secids) {
     const row = lookupRow(rows, secid);
     if (!row) {
-      missing.push(secid);
+      needFallback.push(secid);
       continue;
     }
     items.push(rowToQuote(secid, row, rates));
+  }
+
+  if (needFallback.length > 0) {
+    try {
+      const fallback = await fetchTencentQuotes(needFallback, rates);
+      for (const secid of needFallback) {
+        const q = fallback.get(secid.toUpperCase());
+        if (q) items.push(q);
+        else missing.push(secid);
+      }
+    } catch (err) {
+      console.warn("[quotes] 腾讯备用失败:", err instanceof Error ? err.message : err);
+      missing.push(...needFallback);
+    }
+  }
+
+  if (items.length === 0 && secids.length > 0) {
+    throw new Error("行情拉取失败：东财与腾讯备用均不可用");
   }
 
   const data: QuotesResponse = {
