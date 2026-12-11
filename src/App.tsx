@@ -22,7 +22,13 @@ import {
   recordActivity,
   type ActivityEvent,
 } from "./activity";
-import { BRAND_LEDGER, ledgerStats, type BrandFate } from "./brandLedger";
+import {
+  BRAND_LEDGER,
+  QUADRANT_META,
+  brandPlotPos,
+  brandQuadrant,
+  type BrandEntry,
+} from "./brandLedger";
 import {
   addListingToWatchlist,
   loadWatchlist,
@@ -96,21 +102,8 @@ export default function App() {
   const [activityLoading, setActivityLoading] = useState(false);
   const [activityError, setActivityError] = useState<string | null>(null);
   const [showLedger, setShowLedger] = useState(false);
-  const [ledgerFilter, setLedgerFilter] = useState<"all" | BrandFate>("all");
-  const brandStats = useMemo(() => ledgerStats(), []);
-  const ledgerEntries = useMemo(() => {
-    const list =
-      ledgerFilter === "all"
-        ? BRAND_LEDGER
-        : BRAND_LEDGER.filter((b) => b.fate === ledgerFilter);
-    return [...list].sort((a, b) => {
-      if (a.fate !== b.fate) return a.fate === "dead" ? -1 : 1;
-      const ay = a.year ? Number(a.year) : 0;
-      const by = b.year ? Number(b.year) : 0;
-      if (a.fate === "dead" && by !== ay) return by - ay;
-      return a.name.localeCompare(b.name, "zh");
-    });
-  }, [ledgerFilter]);
+  const [ledgerFocus, setLedgerFocus] = useState<BrandEntry | null>(null);
+  const ledgerEntries = BRAND_LEDGER;
   const lastGood = useRef<{
     quotes: CompanyQuote[];
     rates: { usdCny: number; hkdCny: number } | null;
@@ -469,9 +462,12 @@ export default function App() {
 
       {showLedger && (
         <div
-          className="modal-backdrop"
+          className="modal-backdrop ledger-backdrop"
           role="presentation"
-          onClick={() => setShowLedger(false)}
+          onClick={() => {
+            setShowLedger(false);
+            setLedgerFocus(null);
+          }}
         >
           <div
             className="modal-dialog ledger-modal"
@@ -480,75 +476,121 @@ export default function App() {
             aria-label="汽车品牌生死簿"
             onClick={(e) => e.stopPropagation()}
           >
-            <header className="modal-head">
-              <div>
-                <h2>汽车品牌生死簿</h2>
-                <p>
-                  已故 {brandStats.dead} · 仍在 {brandStats.alive} · 共 {brandStats.total}{" "}
-                  个品牌（消费品牌存续口径，供对照，非投资建议）
-                </p>
+            <header className="ledger-head">
+              <div className="ledger-brand">
+                <span className="ledger-seal" aria-hidden>
+                  簿
+                </span>
+                <div>
+                  <h2>汽车品牌生死簿</h2>
+                  <p>横轴自我造血，纵轴资金链韧性</p>
+                </div>
               </div>
               <button
                 type="button"
-                className="card-remove"
-                onClick={() => setShowLedger(false)}
-                aria-label="关闭"
+                className="ledger-close"
+                onClick={() => {
+                  setShowLedger(false);
+                  setLedgerFocus(null);
+                }}
               >
-                ×
+                关闭
               </button>
             </header>
 
-            <div className="ledger-stats" aria-hidden>
-              <div className="ledger-stat dead">
-                <strong>{brandStats.dead}</strong>
-                <span>已故</span>
-              </div>
-              <div className="ledger-stat alive">
-                <strong>{brandStats.alive}</strong>
-                <span>仍在</span>
-              </div>
-            </div>
+            <div className="ledger-stage">
+              <div className="ledger-map" role="img" aria-label="四象限：造血能力与资金链韧性">
+                <div className="ledger-quad q-alms">
+                  <span className="ledger-quad-title">{QUADRANT_META.alms.title}</span>
+                </div>
+                <div className="ledger-quad q-west">
+                  <span className="ledger-quad-title">{QUADRANT_META.west.title}</span>
+                </div>
+                <div className="ledger-quad q-nether">
+                  <span className="ledger-quad-title">{QUADRANT_META.nether.title}</span>
+                </div>
+                <div className="ledger-quad q-band">
+                  <span className="ledger-quad-title">{QUADRANT_META.band.title}</span>
+                </div>
+                <img
+                  className="ledger-worlds"
+                  src="/ledger/worlds.jpg"
+                  alt=""
+                  aria-hidden
+                />
+                <div className="ledger-axis-x" aria-hidden />
+                <div className="ledger-axis-y" aria-hidden />
+                <span className="ledger-cap ledger-cap-x" aria-hidden>
+                  自我造血 →
+                </span>
+                <span className="ledger-cap ledger-cap-y" aria-hidden>
+                  资金链韧性
+                </span>
 
-            <div className="chip-group ledger-filters" role="group" aria-label="筛选">
-              <button
-                type="button"
-                className={`chip ${ledgerFilter === "all" ? "active" : ""}`}
-                onClick={() => setLedgerFilter("all")}
-              >
-                全部
-              </button>
-              <button
-                type="button"
-                className={`chip ${ledgerFilter === "dead" ? "active" : ""}`}
-                onClick={() => setLedgerFilter("dead")}
-              >
-                已故
-              </button>
-              <button
-                type="button"
-                className={`chip ${ledgerFilter === "alive" ? "active" : ""}`}
-                onClick={() => setLedgerFilter("alive")}
-              >
-                仍在
-              </button>
-            </div>
+                <div className="ledger-plot">
+                {ledgerEntries.map((b) => {
+                  const pos = brandPlotPos(b);
+                  const q = brandQuadrant(b);
+                  const active = ledgerFocus?.id === b.id;
+                  const motionHash = [...b.id].reduce((a, c) => a + c.charCodeAt(0), 0);
+                  const fallDelay =
+                    b.fate === "dead" ? `${(motionHash % 14) * 0.09}s` : undefined;
+                  const floatDelay =
+                    b.fate === "alive" ? `${(motionHash % 11) * 0.35}s` : undefined;
+                  const floatDur =
+                    b.fate === "alive" ? `${5.5 + (motionHash % 5) * 0.45}s` : undefined;
+                  /* 从右上角出发，略作错位，避免完全重叠 */
+                  const fromX = 88 + (motionHash % 7);
+                  const fromY = 86 + ((motionHash >> 2) % 7);
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      className={`ledger-dot ${b.fate} q-${q} ${active ? "is-active" : ""}`}
+                      style={{
+                        left: `${pos.x}%`,
+                        bottom: `${pos.y}%`,
+                        ...(b.fate === "dead"
+                          ? {
+                              ["--fall-delay" as string]: fallDelay,
+                              ["--fall-from-x" as string]: `${fromX}%`,
+                              ["--fall-from-y" as string]: `${fromY}%`,
+                              ["--fall-to-x" as string]: `${pos.x}%`,
+                              ["--fall-to-y" as string]: `${pos.y}%`,
+                            }
+                          : {
+                              ["--float-delay" as string]: floatDelay,
+                              ["--float-dur" as string]: floatDur,
+                            }),
+                      }}
+                      title={`${b.name} · 造血 ${b.hematopoiesis} · 韧性 ${b.resilience}`}
+                      onClick={() => setLedgerFocus(b)}
+                    >
+                      <span className="ledger-dot-name">{b.name}</span>
+                    </button>
+                  );
+                })}
+                </div>
+              </div>
 
-            <ul className="ledger-list">
-              {ledgerEntries.map((b) => (
-                <li key={b.id} className={b.fate}>
-                  <div className="ledger-main">
-                    <div className="ledger-title-row">
-                      <span className={`ledger-tag ${b.fate}`}>
-                        {b.fate === "dead" ? "已故" : "仍在"}
-                      </span>
-                      <span className="ledger-name">{b.name}</span>
-                    </div>
-                    <span className="ledger-note">{b.note}</span>
+            {ledgerFocus && (
+              <aside className={`ledger-focus ${ledgerFocus.fate}`}>
+                <span className={`ledger-tag ${ledgerFocus.fate}`}>
+                  {ledgerFocus.fate === "dead" ? "已故" : "仍在"}
+                </span>
+                <div className="ledger-focus-body">
+                  <div className="ledger-focus-top">
+                    <strong>{ledgerFocus.name}</strong>
+                    <span className="ledger-year">{ledgerFocus.year ?? "在营"}</span>
+                    <span className="ledger-focus-quad">
+                      {QUADRANT_META[brandQuadrant(ledgerFocus)].title}
+                    </span>
                   </div>
-                  <span className="ledger-year">{b.year ?? "在营"}</span>
-                </li>
-              ))}
-            </ul>
+                  <p className="ledger-note">{ledgerFocus.note}</p>
+                </div>
+              </aside>
+            )}
+            </div>
           </div>
         </div>
       )}

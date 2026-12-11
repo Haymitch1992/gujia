@@ -684,142 +684,515 @@ input {
   color: var(--accent);
 }
 
-.ledger-modal {
-  width: min(100%, 640px);
-  max-height: min(84vh, 720px);
+.ledger-backdrop {
   background:
-    linear-gradient(180deg, rgba(255, 252, 246, 0.96), rgba(247, 241, 230, 0.94)),
-    repeating-linear-gradient(
-      0deg,
-      transparent,
-      transparent 27px,
-      rgba(23, 32, 24, 0.035) 28px
-    );
+    radial-gradient(ellipse at 20% 10%, rgba(185, 48, 32, 0.22), transparent 45%),
+    radial-gradient(ellipse at 85% 90%, rgba(28, 58, 72, 0.35), transparent 50%),
+    rgba(18, 14, 12, 0.72);
 }
 
-.ledger-stats {
+.ledger-modal {
+  --ledger-ink: #1c1410;
+  --ledger-cinnabar: #b4301e;
+  --ledger-jade: #1f5c48;
+  --ledger-gold: #c4a35a;
+  --ledger-paper: #efe2c6;
+  --ledger-paper-deep: #d8c4a0;
+  --ledger-smoke: #2a3d44;
+  width: min(100%, 1040px);
+  max-height: min(94vh, 920px);
+  overflow: auto;
+  padding: 0.85rem 0.95rem 0.95rem;
+  border: 10px solid #3c2c20;
+  border-radius: 2px;
+  color: var(--ledger-ink);
+  background:
+    linear-gradient(180deg, rgba(255, 248, 232, 0.55), transparent 18%),
+    linear-gradient(165deg, var(--ledger-paper) 0%, #e7d3b0 55%, var(--ledger-paper-deep) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(196, 163, 90, 0.55),
+    inset 0 0 0 5px rgba(60, 44, 32, 0.08),
+    0 28px 64px rgba(8, 6, 4, 0.5);
+  font-family: "Noto Serif SC", "Noto Sans SC", serif;
+}
+
+.ledger-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 0.7rem;
+  border-bottom: 1px solid rgba(28, 20, 16, 0.14);
+}
+
+.ledger-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+}
+
+.ledger-seal {
+  flex: none;
+  width: 2.15rem;
+  height: 2.15rem;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.65rem;
-  margin-top: 0.9rem;
+  place-items: center;
+  border: 1.5px solid rgba(180, 48, 30, 0.75);
+  color: var(--ledger-cinnabar);
+  font-family: "Ma Shan Zheng", "Noto Serif SC", cursive;
+  font-size: 1.25rem;
+  line-height: 1;
+  background: rgba(180, 48, 30, 0.08);
+  transform: rotate(-8deg);
 }
 
-.ledger-stat {
+.ledger-head h2 {
+  margin: 0;
+  font-family: "Ma Shan Zheng", "Noto Serif SC", cursive;
+  font-size: clamp(1.7rem, 3vw, 2.2rem);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  line-height: 1;
+  color: var(--ledger-cinnabar);
+}
+
+.ledger-head p {
+  margin: 0.2rem 0 0;
+  color: rgba(28, 20, 16, 0.55);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+}
+
+.ledger-close {
+  flex: none;
+  appearance: none;
+  border: 1px solid rgba(28, 20, 16, 0.28);
+  background: rgba(255, 248, 232, 0.45);
+  color: rgba(28, 20, 16, 0.72);
+  padding: 0.28rem 0.7rem;
+  font-family: "Noto Serif SC", serif;
+  font-size: 0.82rem;
+  letter-spacing: 0.2em;
+  cursor: pointer;
+}
+
+.ledger-close:hover {
+  border-color: rgba(180, 48, 30, 0.55);
+  color: var(--ledger-cinnabar);
+}
+
+.ledger-stage {
+  position: relative;
+  margin-top: 0.75rem;
+}
+
+.ledger-map {
+  position: relative;
+  min-height: min(64vh, 620px);
+  border: 1px solid rgba(28, 20, 16, 0.32);
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(255, 250, 240, 0.2), transparent 62%),
+    #cbb892;
+  overflow: hidden;
+  box-shadow: inset 0 0 40px rgba(28, 20, 16, 0.12);
+}
+
+.ledger-plot {
+  position: absolute;
+  inset: 8% 5% 9% 5%;
+  z-index: 2;
+}
+
+.ledger-cap {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  color: rgba(28, 20, 16, 0.5);
+}
+
+.ledger-cap-x {
+  right: 0.55rem;
+  top: calc(50% + 0.4rem);
+}
+
+.ledger-cap-y {
+  left: calc(50% + 0.45rem);
+  top: 0.45rem;
+  writing-mode: vertical-rl;
+}
+
+.ledger-worlds {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  opacity: 0.42;
+  z-index: 0;
+  mix-blend-mode: multiply;
+  filter: saturate(0.85) contrast(0.95);
+}
+
+.ledger-clouds {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 120px 40px at 18% 22%, rgba(255, 252, 245, 0.22), transparent 70%),
+    radial-gradient(ellipse 160px 48px at 78% 18%, rgba(255, 252, 245, 0.2), transparent 72%),
+    radial-gradient(ellipse 140px 44px at 62% 78%, rgba(42, 61, 68, 0.08), transparent 70%);
+  opacity: 0.85;
+}
+
+.ledger-quad {
+  position: absolute;
+  width: 50%;
+  height: 50%;
+  padding: 0.55rem 0.65rem;
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
-  padding: 0.65rem 0.8rem;
-  border-radius: 12px;
-  border: 1px solid var(--line);
+  gap: 0.1rem;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
 }
 
-.ledger-stat strong {
-  font-size: 1.35rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.03em;
+.ledger-quad.q-alms {
+  left: 0;
+  top: 0;
 }
 
-.ledger-stat span {
-  color: var(--ink-soft);
-  font-size: 0.78rem;
+.ledger-quad.q-west {
+  right: 0;
+  top: 0;
+  text-align: right;
+  align-items: end;
 }
 
-.ledger-stat.dead {
-  background: rgba(192, 57, 43, 0.08);
-  border-color: rgba(192, 57, 43, 0.18);
+.ledger-quad.q-nether {
+  left: 0;
+  bottom: 0;
+  justify-content: end;
 }
 
-.ledger-stat.dead strong {
-  color: var(--up);
+.ledger-quad.q-band {
+  right: 0;
+  bottom: 0;
+  text-align: right;
+  align-items: end;
+  justify-content: end;
 }
 
-.ledger-stat.alive {
-  background: rgba(15, 107, 76, 0.08);
-  border-color: rgba(15, 107, 76, 0.18);
+.ledger-quad-title {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  width: fit-content;
+  padding: 0.08rem 0.42rem;
+  font-family: "Ma Shan Zheng", "Noto Serif SC", cursive;
+  font-size: 1.02rem;
+  letter-spacing: 0.14em;
+  color: rgba(28, 20, 16, 0.82);
+  background: rgba(245, 236, 214, 0.78);
 }
 
-.ledger-stat.alive strong {
-  color: var(--accent);
+.ledger-quad.q-west .ledger-quad-title,
+.ledger-quad.q-band .ledger-quad-title {
+  align-self: flex-end;
 }
 
-.ledger-filters {
-  margin-top: 0.85rem;
+.ledger-axis-x,
+.ledger-axis-y {
+  position: absolute;
+  background: rgba(28, 20, 16, 0.38);
+  pointer-events: none;
+  z-index: 1;
 }
 
-.ledger-list {
-  list-style: none;
-  margin: 0.85rem 0 0;
-  padding: 0;
-  display: grid;
-  gap: 0.45rem;
+.ledger-axis-x {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
 }
 
-.ledger-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.35rem 0.75rem;
+.ledger-axis-y {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+}
+
+.ledger-dot {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, 50%);
+  display: inline-flex;
   align-items: center;
-  padding: 0.55rem 0.15rem 0.55rem;
-  border-bottom: 1px dashed rgba(23, 32, 24, 0.1);
-  font-size: 0.88rem;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #f3e6d2;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: visible;
+  filter: drop-shadow(0 4px 8px rgba(12, 8, 6, 0.28));
+  transition: transform 0.15s ease, filter 0.15s ease;
 }
 
-.ledger-list li:last-child {
-  border-bottom: none;
+.ledger-dot:hover,
+.ledger-dot.is-active {
+  z-index: 5;
+  filter:
+    drop-shadow(0 6px 14px rgba(12, 8, 6, 0.36))
+    brightness(1.08);
 }
 
-.ledger-main {
+.ledger-dot.alive:hover,
+.ledger-dot.alive.is-active {
+  transform: translate(-50%, 50%) scale(1.08);
+}
+
+.ledger-dot.alive {
+  color: #f6ecd8;
+}
+
+.ledger-dot.alive .ledger-dot-name {
+  animation: ledger-dandelion-float var(--float-dur, 6.5s) ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+}
+
+.ledger-dot.alive.q-west {
+  color: #fff6e0;
+}
+
+.ledger-dot.alive.q-alms {
+  color: #f0f2e4;
+}
+
+.ledger-dot.alive.q-band {
+  color: #f8ead8;
+}
+
+.ledger-dot.alive.q-nether {
+  color: #ece4d4;
+}
+
+@keyframes ledger-dandelion-float {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1.2deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(1.2deg);
+  }
+}
+
+/* 仅陨落轨迹动效，无拖尾、无彗星光晕 */
+@keyframes ledger-fall {
+  0% {
+    left: var(--fall-from-x, 92%);
+    bottom: var(--fall-from-y, 90%);
+    opacity: 0;
+    transform: translate(-50%, 50%) rotate(-28deg) scale(0.88);
+  }
+  14% {
+    opacity: 1;
+  }
+  100% {
+    left: var(--fall-to-x, 20%);
+    bottom: var(--fall-to-y, 20%);
+    opacity: 0.88;
+    transform: translate(-50%, 50%) rotate(-8deg) scale(1);
+  }
+}
+
+.ledger-dot.dead {
+  overflow: visible;
+  color: #d2ccc2;
+  animation: ledger-fall 1.55s cubic-bezier(0.22, 0.7, 0.25, 1) both;
+  animation-delay: var(--fall-delay, 0s);
+}
+
+.ledger-dot.dead .ledger-dot-name {
+  text-decoration: line-through;
+  text-decoration-color: rgba(80, 70, 60, 0.45);
+}
+
+.ledger-dot.dead:hover,
+.ledger-dot.dead.is-active {
+  transform: translate(-50%, 50%) rotate(-12deg) scale(1.08);
+  filter:
+    drop-shadow(0 4px 10px rgba(8, 10, 12, 0.35))
+    grayscale(0.08)
+    brightness(1.05);
+}
+
+.ledger-dot.q-west.is-active {
+  filter:
+    drop-shadow(0 0 8px rgba(196, 163, 90, 0.45))
+    drop-shadow(0 6px 14px rgba(12, 8, 6, 0.32))
+    brightness(1.08);
+}
+
+.ledger-dot.q-nether.is-active,
+.ledger-dot.dead.is-active {
+  filter:
+    drop-shadow(0 0 8px rgba(138, 160, 168, 0.35))
+    drop-shadow(0 6px 14px rgba(12, 8, 6, 0.32))
+    brightness(1.06);
+}
+
+.ledger-dot.q-band.is-active {
+  filter:
+    drop-shadow(0 0 8px rgba(180, 48, 30, 0.4))
+    drop-shadow(0 6px 14px rgba(12, 8, 6, 0.32))
+    brightness(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ledger-dot.dead {
+    animation: none;
+    transform: translate(-50%, 50%) rotate(-12deg);
+    opacity: 0.78;
+  }
+
+  .ledger-dot.alive .ledger-dot-name {
+    animation: none;
+  }
+}
+
+.ledger-dot-name {
+  position: relative;
+  z-index: 3;
+  margin: 0;
+  padding: 0;
+  white-space: nowrap;
+  text-align: center;
+  font-family: "Noto Serif SC", serif;
+  font-weight: 650;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  color: #1c1410;
+  background: transparent;
+  text-shadow:
+    0 0 3px rgba(247, 239, 220, 0.95),
+    0 1px 0 rgba(247, 239, 220, 0.85);
+}
+
+.ledger-focus {
+  position: absolute;
+  left: 0.55rem;
+  right: 0.55rem;
+  bottom: 0.5rem;
+  z-index: 6;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgba(28, 20, 16, 0.16);
+  background: rgba(247, 239, 220, 0.92);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 8px 22px rgba(20, 12, 8, 0.16);
+}
+
+.ledger-focus.dead {
+  border-color: rgba(42, 61, 68, 0.28);
+  background: rgba(236, 232, 224, 0.94);
+}
+
+.ledger-focus-body {
   min-width: 0;
-  display: grid;
-  gap: 0.2rem;
 }
 
-.ledger-title-row {
+.ledger-focus-top {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem 0.5rem;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
 }
 
-.ledger-list li.dead .ledger-name {
-  text-decoration: line-through;
-  text-decoration-color: rgba(192, 57, 43, 0.45);
-  color: #5c4642;
+.ledger-focus-quad {
+  color: rgba(28, 20, 16, 0.55);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+}
+
+.ledger-focus-top strong {
+  font-family: "Noto Serif SC", serif;
+  font-size: 1.05rem;
+}
+
+.ledger-focus-meta {
+  margin: 0.35rem 0 0;
+  color: rgba(28, 20, 16, 0.72);
+  font-size: 0.78rem;
+  line-height: 1.45;
 }
 
 .ledger-tag {
   padding: 0.1rem 0.45rem;
-  border-radius: 999px;
+  border-radius: 2px;
   font-size: 0.72rem;
   font-weight: 650;
 }
 
 .ledger-tag.dead {
-  background: rgba(192, 57, 43, 0.12);
-  color: var(--up);
+  background: rgba(42, 61, 68, 0.16);
+  color: var(--ledger-smoke);
 }
 
 .ledger-tag.alive {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.ledger-name {
-  font-weight: 650;
+  background: rgba(31, 92, 72, 0.14);
+  color: var(--ledger-jade);
 }
 
 .ledger-year {
-  color: var(--ink-soft);
+  color: rgba(28, 20, 16, 0.55);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-  align-self: start;
-  padding-top: 0.2rem;
 }
 
 .ledger-note {
-  color: var(--ink-soft);
-  font-size: 0.78rem;
-  line-height: 1.35;
+  margin: 0.35rem 0 0;
+  color: rgba(28, 20, 16, 0.72);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+
+@media (max-width: 720px) {
+  .ledger-modal {
+    border-width: 6px;
+    padding: 0.65rem;
+  }
+
+  .ledger-map {
+    min-height: 420px;
+  }
+
+  .ledger-head h2 {
+    letter-spacing: 0.06em;
+  }
+
+  .ledger-dot-name {
+    font-size: 0.7rem;
+  }
+
+  .ledger-quad-title {
+    font-size: 0.88rem;
+  }
+
+  .ledger-cap {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {
