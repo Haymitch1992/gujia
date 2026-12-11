@@ -86,3 +86,33 @@ export async function searchApi(q: string): Promise<SearchHit[]> {
   }
   return json.items ?? [];
 }
+
+export async function fetchActivityApi(limit = 50): Promise<
+  Array<{
+    id: string;
+    at: string;
+    action: string;
+    targetId?: string;
+    targetName?: string;
+    detail?: string;
+    ip?: string;
+  }>
+> {
+  const res = await fetch(`/api/activity?limit=${limit}`);
+  const json = (await res.json()) as {
+    items?: Array<{
+      id: string;
+      at: string;
+      action: string;
+      targetId?: string;
+      targetName?: string;
+      detail?: string;
+      ip?: string;
+    }>;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || "读取操作记录失败");
+  }
+  return json.items ?? [];
+}

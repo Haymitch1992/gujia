@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  fetchActivityApi,
   fetchCompanyQuotes,
   searchApi,
   type CompanyQuote,
@@ -16,6 +17,13 @@ import {
   type DisplayCurrency,
 } from "./format";
 import {
+  actionLabel,
+  loadActivity,
+  recordActivity,
+  type ActivityEvent,
+} from "./activity";
+import { BRAND_LEDGER, ledgerStats, type BrandFate } from "./brandLedger";
+import {
   addListingToWatchlist,
   loadWatchlist,
   removeFromWatchlist,
@@ -23,7 +31,7 @@ import {
   type WatchItem,
 } from "./watchlist";
 
-type SortKey = "marketCap" | "changePct";
+type SortKey = "marketCap" | "changePct" | "revenue";
 
 type CardItem = CompanyQuote & {
   displayName: string;
@@ -37,6 +45,18 @@ function pctClass(pct: number | null): string {
 
 function displayCap(item: CardItem, currency: DisplayCurrency): number | null {
   return currency === "CNY" ? item.marketCapCny : item.marketCapUsd;
+}
+
+/** 营收统一换算为人民币，便于跨币种排序 */
+function revenueCny(
+  item: CardItem,
+  rates: { usdCny: number; hkdCny: number } | null,
+): number | null {
+  const fin = item.fundamentals;
+  if (!fin || fin.revenue === null || !Number.isFinite(fin.revenue)) return null;
+  if (fin.currency === "USD") return fin.revenue * (rates?.usdCny ?? 7);
+  if (fin.currency === "HKD") return fin.revenue * (rates?.hkdCny ?? 0.9);
+  return fin.revenue;
 }
 
 function boardLabel(board?: string): string {
@@ -54,19 +74,43 @@ function boardLabel(board?: string): string {
   }
 }
 
+function displayIp(ip?: string): string {
+  if (!ip) return "";
+  return ip.replace(/^::ffff:/, "");
+}
+
 export default function App() {
   const [watchlist, setWatchlist] = useState<WatchItem[]>(() => loadWatchlist());
   const [currency, setCurrency] = useState<DisplayCurrency>("CNY");
   const [quotes, setQuotes] = useState<CompanyQuote[]>([]);
   const [rates, setRates] = useState<{ usdCny: number; hkdCny: number } | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [sortKey, setSortKey] = useState<SortKey>("marketCap");
+  const [activity, setActivity] = useState<ActivityEvent[]>(() => loadActivity());
+  const [showActivity, setShowActivity] = useState(false);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [showLedger, setShowLedger] = useState(false);
+  const [ledgerFilter, setLedgerFilter] = useState<"all" | BrandFate>("all");
+  const brandStats = useMemo(() => ledgerStats(), []);
+  const ledgerEntries = useMemo(() => {
+    const list =
+      ledgerFilter === "all"
+        ? BRAND_LEDGER
+        : BRAND_LEDGER.filter((b) => b.fate === ledgerFilter);
+    return [...list].sort((a, b) => {
+      if (a.fate !== b.fate) return a.fate === "dead" ? -1 : 1;
+      const ay = a.year ? Number(a.year) : 0;
+      const by = b.year ? Number(b.year) : 0;
+      if (a.fate === "dead" && by !== ay) return by - ay;
+      return a.name.localeCompare(b.name, "zh");
+    });
+  }, [ledgerFilter]);
   const lastGood = useRef<{
     quotes: CompanyQuote[];
     rates: { usdCny: number; hkdCny: number } | null;
@@ -93,10 +137,8 @@ export default function App() {
   async function loadQuotes(list: WatchItem[]) {
     if (list.length === 0) {
       setQuotes([]);
-      setLoading(false);
       return;
     }
-    setLoading(true);
     try {
       const data = await fetchCompanyQuotes(list);
       setQuotes(data.items);
@@ -118,8 +160,6 @@ export default function App() {
       } else {
         setError(message);
       }
-    } finally {
-      setLoading(false);
     }
   }
 
@@ -194,34 +234,102 @@ export default function App() {
       if (sortKey === "changePct") {
         return (b.changePct ?? -Infinity) - (a.changePct ?? -Infinity);
       }
+      if (sortKey === "revenue") {
+        return (revenueCny(b, rates) ?? -1) - (revenueCny(a, rates) ?? -1);
+      }
       return (displayCap(b, currency) ?? -1) - (displayCap(a, currency) ?? -1);
     });
     return list;
-  }, [watchlist, quoteMap, sortKey, currency]);
-
-  const maxCap = useMemo(() => {
-    let m = 0;
-    for (const item of cards) {
-      const v = displayCap(item, currency);
-      if (v !== null && v > m) m = v;
-    }
-    return m || 1;
-  }, [cards, currency]);
+  }, [watchlist, quoteMap, sortKey, currency, rates]);
 
   function handleAdd(hit: SearchHit) {
-    setWatchlist((list) => addListingToWatchlist(list, hit));
+    setWatchlist((list) => {
+      if (list.some((item) => item.listings.some((l) => l.secid.toUpperCase() === hit.secid.toUpperCase()))) {
+        return list;
+      }
+      const next = addListingToWatchlist(list, hit);
+      recordActivity("add", {
+        targetId: hit.secid,
+        targetName: hit.name,
+        detail: `${hit.code} · ${hit.market}`,
+      });
+      setActivity(loadActivity());
+      return next;
+    });
     setQuery("");
     setHits([]);
     setSearchOpen(false);
   }
 
   function handleRemove(id: string) {
-    setWatchlist((list) => removeFromWatchlist(list, id));
+    setWatchlist((list) => {
+      const target = list.find((item) => item.id === id);
+      const next = removeFromWatchlist(list, id);
+      if (target) {
+        recordActivity("remove", {
+          targetId: target.id,
+          targetName: target.name,
+          detail: target.listings.map((l) => l.code).join(" / "),
+        });
+        setActivity(loadActivity());
+      }
+      return next;
+    });
   }
 
   function handleReset() {
+    recordActivity("reset", { detail: "恢复默认汽车集团名单" });
+    setActivity(loadActivity());
     setWatchlist(resetWatchlist());
   }
+
+  async function openActivityModal() {
+    setShowActivity(true);
+    setActivityLoading(true);
+    setActivityError(null);
+    try {
+      const items = await fetchActivityApi(80);
+      const mapped: ActivityEvent[] = items.map((e) => ({
+        id: e.id,
+        at: e.at,
+        action: (e.action === "add" || e.action === "remove" || e.action === "reset"
+          ? e.action
+          : "add") as ActivityEvent["action"],
+        targetId: e.targetId,
+        targetName: e.targetName,
+        detail: e.detail,
+        ip: e.ip,
+      }));
+      setActivity(mapped.length > 0 ? mapped : loadActivity());
+    } catch (err) {
+      setActivity(loadActivity());
+      setActivityError(err instanceof Error ? err.message : "服务端记录读取失败，已显示本地记录");
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
+  function closeActivityModal() {
+    setShowActivity(false);
+  }
+
+  useEffect(() => {
+    if (!showActivity) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") closeActivityModal();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showActivity]);
+
+  useEffect(() => {
+    if (!showLedger) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setShowLedger(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [showLedger]);
 
   function focusSearch() {
     searchInputRef.current?.focus();
@@ -237,7 +345,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <div>
-            <h1>新能源车企市值对比</h1>
+            <h1>车企市值排行榜</h1>
             <p>以人民币为主；A+H 按股本累计，同股港美不重复加总。悬停查看营收与现金流。</p>
           </div>
           <div className="toolbar">
@@ -272,12 +380,30 @@ export default function App() {
               >
                 按涨跌
               </button>
+              <button
+                type="button"
+                className={`chip ${sortKey === "revenue" ? "active" : ""}`}
+                onClick={() => setSortKey("revenue")}
+              >
+                按营收
+              </button>
             </div>
-            <button type="button" className="btn" onClick={() => void loadQuotes(watchlist)} disabled={loading}>
-              {loading ? "刷新中…" : "刷新"}
-            </button>
             <button type="button" className="btn btn-ghost" onClick={handleReset}>
               恢复默认
+            </button>
+            <button
+              type="button"
+              className={`btn btn-ghost ${showLedger ? "active" : ""}`}
+              onClick={() => setShowLedger(true)}
+            >
+              生死簿
+            </button>
+            <button
+              type="button"
+              className={`btn btn-ghost ${showActivity ? "active" : ""}`}
+              onClick={() => void openActivityModal()}
+            >
+              操作记录
             </button>
           </div>
         </div>
@@ -341,6 +467,139 @@ export default function App() {
 
       {error && <div className="status error">{error}</div>}
 
+      {showLedger && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={() => setShowLedger(false)}
+        >
+          <div
+            className="modal-dialog ledger-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="汽车品牌生死簿"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="modal-head">
+              <div>
+                <h2>汽车品牌生死簿</h2>
+                <p>
+                  已故 {brandStats.dead} · 仍在 {brandStats.alive} · 共 {brandStats.total}{" "}
+                  个品牌（消费品牌存续口径，供对照，非投资建议）
+                </p>
+              </div>
+              <button
+                type="button"
+                className="card-remove"
+                onClick={() => setShowLedger(false)}
+                aria-label="关闭"
+              >
+                ×
+              </button>
+            </header>
+
+            <div className="ledger-stats" aria-hidden>
+              <div className="ledger-stat dead">
+                <strong>{brandStats.dead}</strong>
+                <span>已故</span>
+              </div>
+              <div className="ledger-stat alive">
+                <strong>{brandStats.alive}</strong>
+                <span>仍在</span>
+              </div>
+            </div>
+
+            <div className="chip-group ledger-filters" role="group" aria-label="筛选">
+              <button
+                type="button"
+                className={`chip ${ledgerFilter === "all" ? "active" : ""}`}
+                onClick={() => setLedgerFilter("all")}
+              >
+                全部
+              </button>
+              <button
+                type="button"
+                className={`chip ${ledgerFilter === "dead" ? "active" : ""}`}
+                onClick={() => setLedgerFilter("dead")}
+              >
+                已故
+              </button>
+              <button
+                type="button"
+                className={`chip ${ledgerFilter === "alive" ? "active" : ""}`}
+                onClick={() => setLedgerFilter("alive")}
+              >
+                仍在
+              </button>
+            </div>
+
+            <ul className="ledger-list">
+              {ledgerEntries.map((b) => (
+                <li key={b.id} className={b.fate}>
+                  <div className="ledger-main">
+                    <div className="ledger-title-row">
+                      <span className={`ledger-tag ${b.fate}`}>
+                        {b.fate === "dead" ? "已故" : "仍在"}
+                      </span>
+                      <span className="ledger-name">{b.name}</span>
+                    </div>
+                    <span className="ledger-note">{b.note}</span>
+                  </div>
+                  <span className="ledger-year">{b.year ?? "在营"}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+
+      {showActivity && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={closeActivityModal}
+        >
+          <div
+            className="modal-dialog activity-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="操作记录"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="modal-head">
+              <div>
+                <h2>操作记录</h2>
+                <p>添加 / 删除会同步到服务端，并记录访问 IP。</p>
+              </div>
+              <button type="button" className="card-remove" onClick={closeActivityModal} aria-label="关闭">
+                ×
+              </button>
+            </header>
+            {activityError && <p className="activity-empty">{activityError}</p>}
+            {activityLoading ? (
+              <p className="activity-empty">加载中…</p>
+            ) : activity.length === 0 ? (
+              <p className="activity-empty">暂无操作记录</p>
+            ) : (
+              <ul className="activity-list">
+                {activity.slice(0, 50).map((e) => (
+                  <li key={e.id}>
+                    <span className={`activity-tag ${e.action}`}>{actionLabel(e.action)}</span>
+                    <span className="activity-name">{e.targetName || "—"}</span>
+                    <span className="activity-detail">
+                      {[e.detail, displayIp(e.ip) ? `IP ${displayIp(e.ip)}` : null]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </span>
+                    <time dateTime={e.at}>{formatTime(e.at)}</time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+
       {watchlist.length === 0 ? (
         <section className="empty-board">
           <p>还没有企业卡片。搜索添加，或恢复默认名单。</p>
@@ -357,7 +616,6 @@ export default function App() {
         <section className="card-grid" aria-label="企业市值卡片">
           {cards.map((item, index) => {
             const cap = displayCap(item, currency);
-            const width = cap === null ? 0 : Math.max(8, (cap / maxCap) * 100);
             const multi = item.listings.length > 1;
             const fin = item.fundamentals;
             return (
@@ -373,13 +631,21 @@ export default function App() {
                 <div className="flip-inner">
                   <div className="flip-face flip-front company-card">
                     <header className="card-head">
-                      <div>
-                        <h2 className="card-name">{item.displayName}</h2>
-                        <p className="card-sub">
-                          {multi
-                            ? item.listings.map((l) => boardLabel(l.board) || l.market).join(" + ")
-                            : `${item.listings[0]?.code ?? ""} · ${item.listings[0]?.market ?? ""}`}
-                        </p>
+                      <div className="card-title-row">
+                        <span
+                          className={`rank-badge rank-${Math.min(index + 1, 4)}`}
+                          aria-label={`第 ${index + 1} 名`}
+                        >
+                          {index + 1}
+                        </span>
+                        <div>
+                          <h2 className="card-name">{item.displayName}</h2>
+                          <p className="card-sub">
+                            {multi
+                              ? item.listings.map((l) => boardLabel(l.board) || l.market).join(" + ")
+                              : `${item.listings[0]?.code ?? ""} · ${item.listings[0]?.market ?? ""}`}
+                          </p>
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -399,63 +665,94 @@ export default function App() {
                           ? "暂无行情"
                           : formatMarketCap(cap, currency)}
                     </div>
-                    {multi && (
-                      <div className="card-badge">
-                        {item.aggregate === "ah"
+                    <div
+                      className={`card-badge ${multi ? "" : "is-empty"}`}
+                      aria-hidden={!multi}
+                    >
+                      {multi
+                        ? item.aggregate === "ah"
                           ? "A+H 多地累计"
                           : item.aggregate === "sum"
                             ? "多地市值相加"
-                            : "同股多地 · 不重复累计"}
-                      </div>
-                    )}
-
-                    {item.listings.map((listing) => {
-                      const listingCap =
-                        currency === "CNY" ? listing.marketCapCny : listing.marketCapUsd;
-                      return (
-                        <div className="listing-block" key={listing.secid}>
-                          <div className="card-row">
-                            <span>
-                              {boardLabel(listing.board) || listing.market}
-                              <span className="card-row-code"> {listing.code}</span>
-                            </span>
-                            <strong>
-                              {formatPrice(listing.price, listing.currency)}
-                              <span className={pctClass(listing.changePct)}>
-                                {" "}
-                                {formatPct(listing.changePct)}
-                              </span>
-                            </strong>
-                          </div>
-                          <div className="card-row listing-cap">
-                            <span>当地市值</span>
-                            <strong>{formatMarketCap(listingCap, currency)}</strong>
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                    {item.listings.length === 0 && (
-                      <div className="card-row">
-                        <span>行情</span>
-                        <strong>—</strong>
-                      </div>
-                    )}
-
-                    <div className="card-track" aria-hidden>
-                      <div className="card-fill" style={{ width: `${width}%` }} />
+                            : "同股多地 · 不重复累计"
+                        : "占位"}
                     </div>
-                    <p className="card-hint">悬停查看营收 / 现金流</p>
+
+                    <div className="card-row card-revenue">
+                      <span>营收{fin?.reportLabel ? ` · ${fin.reportLabel}` : ""}</span>
+                      <strong>
+                        {fin
+                          ? formatFinanceAmount(fin.revenue, fin.currency, currency, rates)
+                          : "—"}
+                        {fin && (
+                          <span
+                            className={pctClass(
+                              fin.revenueYoy === null
+                                ? null
+                                : Math.abs(fin.revenueYoy) <= 3
+                                  ? fin.revenueYoy * 100
+                                  : fin.revenueYoy,
+                            )}
+                          >
+                            {" "}
+                            {formatYoy(fin.revenueYoy)}
+                          </span>
+                        )}
+                      </strong>
+                    </div>
+
+                    <div className="card-listings">
+                      {item.listings.map((listing) => {
+                        const listingCap =
+                          currency === "CNY" ? listing.marketCapCny : listing.marketCapUsd;
+                        return (
+                          <div className="listing-block" key={listing.secid}>
+                            <div className="card-row">
+                              <span>
+                                {boardLabel(listing.board) || listing.market}
+                                <span className="card-row-code"> {listing.code}</span>
+                              </span>
+                              <strong>
+                                {formatPrice(listing.price, listing.currency)}
+                                <span className={pctClass(listing.changePct)}>
+                                  {" "}
+                                  {formatPct(listing.changePct)}
+                                </span>
+                              </strong>
+                            </div>
+                            <div className="card-row listing-cap">
+                              <span>当地市值</span>
+                              <strong>{formatMarketCap(listingCap, currency)}</strong>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {item.listings.length === 0 && (
+                        <div className="card-row">
+                          <span>行情</span>
+                          <strong>—</strong>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   <div className="flip-face flip-back company-card">
                     <header className="card-head">
-                      <div>
-                        <h2 className="card-name">{item.displayName}</h2>
-                        <p className="card-sub">
-                          {fin?.reportLabel || "财务数据"}
-                          {fin?.reportDate ? ` · ${fin.reportDate}` : ""}
-                        </p>
+                      <div className="card-title-row">
+                        <span
+                          className={`rank-badge rank-${Math.min(index + 1, 4)}`}
+                          aria-label={`第 ${index + 1} 名`}
+                        >
+                          {index + 1}
+                        </span>
+                        <div>
+                          <h2 className="card-name">{item.displayName}</h2>
+                          <p className="card-sub">
+                            {fin?.reportLabel || "财务数据"}
+                            {fin?.reportDate ? ` · ${fin.reportDate}` : ""}
+                          </p>
+                        </div>
                       </div>
                       <button
                         type="button"
@@ -505,9 +802,6 @@ export default function App() {
                             {formatFinanceAmount(fin.netProfit, fin.currency, currency, rates)}
                           </strong>
                         </div>
-                        <p className="card-note">
-                          口径优先国内上市地财报；金额已按当前币种换算。
-                        </p>
                       </>
                     ) : (
                       <p className="card-note card-note-lg">暂无财报数据，稍后再试或检查上市代码。</p>

@@ -12,6 +12,35 @@ import {
 
 const STORAGE_KEY = "ev-market-cap-watchlist-v3";
 const LEGACY_KEYS = ["ev-market-cap-watchlist-v2", "ev-market-cap-watchlist-v1"];
+/** 用户主动删掉的默认企业，刷新后不再自动加回 */
+const DISMISSED_KEY = "ev-market-cap-dismissed-v1";
+
+function loadDismissed(): Set<string> {
+  try {
+    const raw = localStorage.getItem(DISMISSED_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((x): x is string => typeof x === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveDismissed(ids: Set<string>): void {
+  localStorage.setItem(DISMISSED_KEY, JSON.stringify([...ids]));
+}
+
+function clearDismissed(): void {
+  localStorage.removeItem(DISMISSED_KEY);
+}
+
+function undismiss(id: string): void {
+  const ids = loadDismissed();
+  if (!ids.has(id)) return;
+  ids.delete(id);
+  saveDismissed(ids);
+}
 
 export interface WatchListing {
   secid: string;
@@ -157,14 +186,7 @@ export function loadWatchlist(): WatchItem[] {
 
     if (items.length === 0) return defaultWatchlist();
 
-    // 补齐新增的默认汽车集团，不覆盖用户已有卡片
-    const have = new Set(items.map((i) => i.id));
-    for (const c of DEFAULT_COMPANIES) {
-      if (have.has(c.id) || items.length >= MAX_WATCHLIST) continue;
-      items.push(companyToWatch(c));
-      have.add(c.id);
-    }
-
+    // 不再把已删除的默认企业自动加回；仅保存规范化后的名单
     saveWatchlist(items);
     if (fromLegacy) {
       for (const key of LEGACY_KEYS) localStorage.removeItem(key);
@@ -221,6 +243,7 @@ export function addListingToWatchlist(
     }
     if (list.length >= MAX_WATCHLIST) return list;
     const created = companyToWatch(known);
+    undismiss(known.id);
     // 只先加入用户点选的那一地，其余同组上市地一并带上以便累计
     const next = [...list, created];
     saveWatchlist(next);
@@ -251,11 +274,15 @@ export function addListingToWatchlist(
 
 export function removeFromWatchlist(list: WatchItem[], id: string): WatchItem[] {
   const next = list.filter((item) => item.id !== id);
+  const dismissed = loadDismissed();
+  dismissed.add(id);
+  saveDismissed(dismissed);
   saveWatchlist(next);
   return next;
 }
 
 export function resetWatchlist(): WatchItem[] {
+  clearDismissed();
   const defaults = defaultWatchlist();
   saveWatchlist(defaults);
   return defaults;

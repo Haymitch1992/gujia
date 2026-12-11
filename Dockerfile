@@ -27,8 +27,9 @@ COPY server ./server
 COPY src/companies.ts ./src/companies.ts
 COPY tsconfig.json ./
 
-RUN chown -R node:node /app
+RUN mkdir -p /app/data && chown -R node:node /app
 
 EXPOSE 4173
+VOLUME ["/app/data"]
 USER node
 CMD ["./node_modules/.bin/tsx", "server/index.ts"]

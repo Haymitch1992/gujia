@@ -10,6 +10,7 @@ import {
   type CompanyRequest,
 } from "./quotes.ts";
 import { searchStocks } from "./search.ts";
+import { appendActivity, isValidActivity, readActivity } from "./activity.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -79,6 +80,44 @@ async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, ur
     } catch (err) {
       const message = err instanceof Error ? err.message : "搜索失败";
       sendJson(res, 502, { error: message });
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/activity") {
+    try {
+      const raw = await readBody(req);
+      const body = JSON.parse(raw || "{}") as unknown;
+      if (!isValidActivity(body)) {
+        sendJson(res, 400, { error: "无效的操作记录" });
+        return;
+      }
+      const ip =
+        (typeof req.headers["x-forwarded-for"] === "string"
+          ? req.headers["x-forwarded-for"].split(",")[0]?.trim()
+          : null) ||
+        req.socket.remoteAddress ||
+        undefined;
+      appendActivity({
+        ...body,
+        ip,
+        ua: typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : undefined,
+      });
+      sendJson(res, 200, { ok: true });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "写入失败";
+      sendJson(res, 500, { error: message });
+    }
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/activity") {
+    try {
+      const limit = Math.min(Number(url.searchParams.get("limit") || 50) || 50, 200);
+      sendJson(res, 200, { items: readActivity(limit) });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "读取失败";
+      sendJson(res, 500, { error: message });
     }
     return;
   }
