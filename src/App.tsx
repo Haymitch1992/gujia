@@ -29,6 +29,7 @@ import {
   brandQuadrant,
   type BrandEntry,
 } from "./brandLedger";
+import { FinanceRadar } from "./FinanceRadar";
 import {
   addListingToWatchlist,
   loadWatchlist,
@@ -777,6 +778,7 @@ export default function App() {
                         </div>
                       )}
                     </div>
+                    <FinanceRadar fin={fin} />
                   </div>
 
                   <div className="flip-face flip-back company-card">

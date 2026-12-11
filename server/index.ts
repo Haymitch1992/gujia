@@ -190,6 +190,12 @@ function startProd() {
           ".css": "text/css; charset=utf-8",
           ".svg": "image/svg+xml",
           ".json": "application/json",
+          ".jpg": "image/jpeg",
+          ".jpeg": "image/jpeg",
+          ".png": "image/png",
+          ".webp": "image/webp",
+          ".gif": "image/gif",
+          ".ico": "image/x-icon",
         };
         res.writeHead(200, { "Content-Type": types[ext] || "application/octet-stream" });
         fs.createReadStream(filePath).pipe(res);

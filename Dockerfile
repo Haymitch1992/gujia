@@ -8,6 +8,7 @@ RUN npm ci
 COPY index.html vite.config.ts tsconfig.json ./
 COPY src ./src
 COPY server ./server
+COPY public ./public
 RUN npm run build
 
 # —— 运行 API + 静态资源 ——

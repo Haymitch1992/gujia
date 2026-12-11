@@ -14,6 +14,14 @@ export interface Fundamentals {
   revenueYoy: number | null;
   operatingCashFlow: number | null;
   netProfit: number | null;
+  /** 销售毛利率，百分数 */
+  grossMargin: number | null;
+  /** 销售净利率，百分数 */
+  netMargin: number | null;
+  /** 加权平均净资产收益率，百分数 */
+  roe: number | null;
+  /** 资产负债率，百分数 */
+  debtRatio: number | null;
 }
 
 interface CacheEntry {
@@ -141,6 +149,10 @@ async function fetchA(secid: string, secucode: string): Promise<Fundamentals | n
     revenueYoy: num(row.TOTALOPERATEREVETZ),
     operatingCashFlow: num(row.NETCASH_OPERATE_PK),
     netProfit: num(row.PARENTNETPROFIT),
+    grossMargin: num(row.XSMLL),
+    netMargin: num(row.XSJLL),
+    roe: num(row.ROEJQ),
+    debtRatio: num(row.ZCFZL),
   };
 }
 
@@ -166,6 +178,10 @@ async function fetchHk(secid: string, secucode: string): Promise<Fundamentals | 
     revenueYoy: num(row.OPERATE_INCOME_YOY),
     operatingCashFlow: ocf,
     netProfit: num(row.HOLDER_PROFIT),
+    grossMargin: num(row.GROSS_PROFIT_RATIO),
+    netMargin: num(row.NET_PROFIT_RATIO),
+    roe: num(row.ROE_AVG),
+    debtRatio: num(row.DEBT_ASSET_RATIO),
   };
 }
 
@@ -191,11 +207,15 @@ async function fetchUs(secid: string, secucode: string): Promise<Fundamentals | 
     revenueYoy: num(row.OPERATE_INCOME_YOY),
     operatingCashFlow: ocf,
     netProfit: num(row.PARENT_HOLDER_NETPROFIT) ?? num(row.HOLDER_PROFIT),
+    grossMargin: num(row.GROSS_PROFIT_RATIO),
+    netMargin: num(row.NET_PROFIT_RATIO),
+    roe: num(row.ROE_AVG),
+    debtRatio: num(row.DEBT_ASSET_RATIO),
   };
 }
 
 export async function fetchFundamentals(secid: string): Promise<Fundamentals | null> {
-  const key = secid.toUpperCase();
+  const key = `v2:${secid.toUpperCase()}`;
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.data;
 

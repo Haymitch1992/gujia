@@ -27,6 +27,10 @@ export interface Fundamentals {
   revenueYoy: number | null;
   operatingCashFlow: number | null;
   netProfit: number | null;
+  grossMargin: number | null;
+  netMargin: number | null;
+  roe: number | null;
+  debtRatio: number | null;
 }
 
 export interface CompanyQuote {
